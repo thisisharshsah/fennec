@@ -16,7 +16,7 @@ struct LinkConfig {
 extern LinkConfig linkCfg;
 
 void linkBegin(bool join = true);                  // load config, bring the module up, first join attempt (skipped when join is false)
-void linkPoll();                                   // rate-limited reconnects; call from loop()
+void linkPoll(bool hubOnCable = false);           // reconnects with backoff, none while the hub answers on the cable; call from loop()
 bool linkSend(const char *line);                   // one JSON line, newline added; false if not connected
 bool linkReadLine(char *dst, size_t n);            // polls the bridge for a command line every ~2 s (costs ~0.2 s)
 bool linkJoined();                                 // on the network

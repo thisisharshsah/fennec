@@ -29,7 +29,7 @@
 #include <IWatchdog.h>
 #include <malloc.h>
 
-static const char *FW_VERSION = "0.6.2";
+static const char *FW_VERSION = "0.6.3";
 static const uint32_t BAUD = 921600;           // fast enough to stream raw audio for training
 
 static const uint32_t FAST_PERIOD_MS = 100;
@@ -234,6 +234,7 @@ static char line[800];
 static size_t room(int n) { return n < 0 ? 0 : ((size_t)n >= sizeof line ? sizeof line - 1 : (size_t)n); }
 
 static uint32_t lastAckMs = 0;
+static uint32_t lastCableAckMs = 0;               // the hub acknowledged us over the cable
 
 static void out()
 {
@@ -644,7 +645,7 @@ static void handleCommand(const char *cmdLine)
   if (!strcmp(cmd, "ack")) {                     // the bridge has seen our events up to seq
     uint32_t seq = (uint32_t)jsonInt(cmdLine, "seq", 0);
     if (seq > ackedSeq) { ackedSeq = seq; journalAck(seq); health.ackedSeq = seq; healthDirty = true; }
-    lastAckMs = millis();
+    if (cmdFromSerial) lastCableAckMs = millis(); else lastAckMs = millis();
     return;
   }
   if (!strcmp(cmd, "chirp")) {
@@ -769,7 +770,7 @@ void loop()
     { char n[96]; if (provisionTakeNote(n, sizeof n)) emitEvent("setup", n); }
     if (provisionDone()) leaveSetup();
   } else {
-    linkPoll();
+    linkPoll(lastCableAckMs && millis() - lastCableAckMs < 30000);   // the hub acks every 5 s
     replayJournal();
     if (linkConnected() && lastAckMs && millis() - lastAckMs > 45000) {   // bridge silent: the link is dead even if writes "succeed"
       lastAckMs = 0;

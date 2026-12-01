@@ -9,6 +9,7 @@ static const uint32_t CFG_MAGIC      = 0x524D4331;   // "RMC1"
 static const uint16_t UNIT_PORT      = 8778;
 static const uint32_t JOIN_RETRY_MS  = 20000;
 static const uint32_t CONN_RETRY_MS  = 10000;
+static const uint32_t RETRY_MAX_MS   = 120000;  // failed tries back off to this: each one blocks the loop for seconds
 static const uint32_t CMD_POLL_MS    = 2000;    // how often to ask the module for inbound bytes
 static const uint32_t CMD_READ_MS    = 400;     // driver budget per poll; the module waits 300 ms of it
 
@@ -23,6 +24,8 @@ static int8_t   sock = -1;
 static uint32_t lastCmdPoll = 0;
 static char     rx[200]; static size_t rxLen = 0;
 static uint32_t lastJoinTry = 0, lastConnTry = 0;
+static uint8_t  joinFails = 0, connFails = 0;
+static bool     forceTry = false;             // new settings: try now, whatever the backoff or the cable says
 static char     moduleFw[24] = "";
 
 static void loadConfig()
@@ -70,6 +73,7 @@ void linkSetWifi(const char *ssid, const char *pass)
   strncpy(linkCfg.ssid, ssid, sizeof linkCfg.ssid - 1);
   strncpy(linkCfg.pass, pass, sizeof linkCfg.pass - 1);
   joined = false; connected = false; lastJoinTry = 0;
+  joinFails = 0; connFails = 0; forceTry = true;
 }
 
 void linkSetBridge(const char *host, uint16_t port)
@@ -77,6 +81,7 @@ void linkSetBridge(const char *host, uint16_t port)
   strncpy(linkCfg.host, host, sizeof linkCfg.host - 1);
   linkCfg.port = port;
   connected = false; lastConnTry = 0;
+  connFails = 0; forceTry = true;
 }
 
 void linkSetUnit(const char *unit) { strncpy(linkCfg.unit, unit, sizeof linkCfg.unit - 1); }
@@ -87,6 +92,7 @@ static bool tryJoin()
   if (!haveModule || !linkCfg.ssid[0]) return false;
   int st = wifi.begin(linkCfg.ssid, linkCfg.pass);
   joined = (st == WL_CONNECTED);
+  if (joined) joinFails = 0; else if (joinFails < 8) joinFails++;
   return joined;
 }
 
@@ -99,6 +105,7 @@ static bool tryConnect()
   client.stop();
   sock = DrvWiFi->getFreeSocket();            // connect() takes this same index
   connected = client.connect(ip, port) == 1;
+  if (connected) connFails = 0; else if (connFails < 8) connFails++;
   rxLen = 0;
   return connected;
 }
@@ -126,15 +133,24 @@ int linkScanRobust()
   return n;
 }
 
-void linkPoll()
+static uint32_t backoff(uint32_t base, uint8_t fails)
+{
+  uint8_t n = fails > 1 ? fails - 1 : 0;      // the first retry keeps the base interval, then it doubles
+  uint32_t ms = base << (n > 4 ? 4 : n);
+  return ms > RETRY_MAX_MS ? RETRY_MAX_MS : ms;
+}
+
+void linkPoll(bool hubOnCable)
 {
   if (!haveModule) return;
+  bool force = forceTry; forceTry = false;
+  if (hubOnCable && !force) return;             // the cable carries everything; a blocking try would only stall it
   uint32_t now = millis();
   if (!joined) {
-    if (linkCfg.ssid[0] && now - lastJoinTry >= JOIN_RETRY_MS) { if (tryJoin()) tryConnect(); }
+    if (linkCfg.ssid[0] && (force || now - lastJoinTry >= backoff(JOIN_RETRY_MS, joinFails))) { if (tryJoin()) tryConnect(); }
     return;
   }
-  if (!connected && now - lastConnTry >= CONN_RETRY_MS) tryConnect();
+  if (!connected && (force || now - lastConnTry >= backoff(CONN_RETRY_MS, connFails))) tryConnect();
 }
 
 bool linkSend(const char *line)
