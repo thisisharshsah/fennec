@@ -190,3 +190,41 @@ def test_a_substitute_model_from_farhelm_is_not_used(brain):
     brain.last_answer = 0
     assert asyncio.run(brain.answer("crawl", HISTORY, "")) == "Me instead."
     assert len(fake.calls) == 1                              # the missing model is not asked again for a while
+
+
+def test_extract_co_verbal_tags():
+    raw = "[mood:curious] [gesture:perk] Hello there! [chirp:purr] [remember:owner drinks tea]"
+    clean, tags = BR.extract_tags(raw)
+    assert clean == "Hello there!"
+    assert tags["mood"] == "curious"
+    assert tags["gesture"] == "perk"
+    assert tags["chirp"] == "purr"
+    assert tags["remember"] == ["owner drinks tea"]
+
+    # bare shortcuts
+    raw_bare = "[wag] Nice to see you! [pleased]"
+    clean_bare, tags_bare = BR.extract_tags(raw_bare)
+    assert clean_bare == "Nice to see you!"
+    assert tags_bare["gesture"] == "wag"
+    assert tags_bare["mood"] == "pleased"
+
+
+def test_answer_with_tags_returns_clean_text_and_records_tags(brain):
+    BR.KEY_FILE.write_text("sk-test\n")
+    fake = FakeMessages(text="[gesture:nod] That sounds like a good plan. [mood:pleased]")
+    with_fake_client(brain, fake)
+    clean, tags = asyncio.run(brain.answer_with_tags("crawl", HISTORY, "temperature 25 C"))
+    assert clean == "That sounds like a good plan."
+    assert tags.get("gesture") == "nod"
+    assert tags.get("mood") == "pleased"
+    assert brain.last_tags == tags
+
+
+def test_proactive_speaking(brain):
+    BR.KEY_FILE.write_text("sk-test\n")
+    fake = FakeMessages(text="[gesture:wag] Welcome back! Long afternoon?")
+    with_fake_client(brain, fake)
+    clean, tags = asyncio.run(brain.proactive_with_tags("crawl", "greet after 30m away", "Welcome back.", "temperature 24 C"))
+    assert clean == "Welcome back! Long afternoon?"
+    assert tags.get("gesture") == "wag"
+

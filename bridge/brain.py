@@ -24,6 +24,7 @@ import datetime as dt
 import json
 import os
 import pathlib
+import re
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -58,7 +59,56 @@ so simply.
 How you talk: warm, curious, a little playful, never sugary. One or two short sentences, plain text only, \
 no markdown, no lists, no emoji unless the owner uses them first. Speak as yourself in the first person. \
 Do not offer help like an assistant; you are a companion. If the owner asks for something you cannot do, \
-say so in a friendly way. If they seem stressed or tired, be gentle and brief."""
+say so in a friendly way. If they seem stressed or tired, be gentle and brief.
+
+You can show your physical feelings or save memory notes using optional tags:
+[mood:curious], [mood:pleased], [mood:alert], [mood:sleepy]
+[gesture:perk], [gesture:nod], [gesture:wag], [gesture:droop], [gesture:shake]
+[chirp:hello], [chirp:purr], [chirp:question]
+[remember:short fact to keep in memory]
+Use at most one or two when fitting. Put them anywhere in your message."""
+
+VALID_MOODS = {"neutral", "curious", "pleased", "sleepy", "alert", "listening", "surprised"}
+VALID_GESTURES = {"nod", "shake", "perk", "droop", "wag", "glance_left", "glance_right"}
+VALID_CHIRPS = {"hello", "yes", "no", "perk", "sleep", "warn", "purr", "question"}
+
+
+def extract_tags(text):
+    """Extract [mood:...], [gesture:...], [chirp:...], [remember:...] or bare tags from text.
+    Returns (clean_text, tags_dict)."""
+    if not text:
+        return "", {}
+    tags = {}
+    remembers = []
+
+    def repl(m):
+        full = m.group(1).strip()
+        if ":" in full:
+            cat, val = full.split(":", 1)
+            cat, val = cat.strip().lower(), val.strip()
+            if cat == "mood" and val.lower() in VALID_MOODS:
+                tags["mood"] = val.lower()
+            elif cat == "gesture" and val.lower() in VALID_GESTURES:
+                tags["gesture"] = val.lower()
+            elif cat == "chirp" and val.lower() in VALID_CHIRPS:
+                tags["chirp"] = val.lower()
+            elif cat == "remember" and val:
+                remembers.append(val)
+        else:
+            val = full.lower()
+            if val in VALID_MOODS:
+                tags["mood"] = val
+            elif val in VALID_GESTURES:
+                tags["gesture"] = val
+            elif val in VALID_CHIRPS:
+                tags["chirp"] = val
+        return ""
+
+    clean = re.sub(r"\[([^\]]+)\]", repl, text)
+    clean = re.sub(r"\s+", " ", clean).strip()
+    if remembers:
+        tags["remember"] = remembers
+    return clean, tags
 
 
 def room_context(room, when=None):
@@ -76,6 +126,14 @@ def thought_prompt(facts, recent, when=None):
               "nothing beyond them, so do not invent sights, sounds or smells. Do not repeat your last "
               "thoughts. Do not address your owner unless something seems wrong; if it does, say it "
               "plainly and gently.")
+
+
+def proactive_prompt(reason, default_text, room, when=None):
+    """Prompt for an autonomous spoken remark when something notable happens."""
+    return ("Room right now (" + (when or time.strftime("%A %H:%M")) + "):\n" + room
+            + f"\n\nYou noticed: {reason}. (Canned fallback note: \"{default_text}\")"
+            + "\nWrite a short, natural remark to your owner: one sentence, at most 20 words. "
+              "Speak gently as their desk companion. You may use expression tags.")
 
 
 class OwnModel:
@@ -149,6 +207,7 @@ class Brain:
         self._client = None
         self._key_seen = None
         self.last_answer = 0.0
+        self.last_tags = {}
         self._own = None
         self._missing = {}                                  # Farhelm model -> time to ask again
 
@@ -287,32 +346,67 @@ class Brain:
             turns.pop(0)
         return turns
 
-    async def answer(self, name, history, room):
-        """Returns the creature's reply text, or None (with a reason logged) when it stays quiet."""
+    async def answer_with_tags(self, name, history, room):
+        """Returns (clean_text, tags) or (None, {})."""
         ok, why = self.ready()
         if not ok:
             self.log.info("brain quiet: %s", why)
-            return None
+            return None, {}
         turns = self._transcript(history)
         if not turns or turns[-1]["role"] != "user":
-            return None
+            return None, {}
         self.last_answer = time.time()
         context = room_context(room)
         turns[-1] = {"role": "user", "content": [
             {"type": "text", "text": context},
             {"type": "text", "text": turns[-1]["content"]},
         ]}
-        text = await self._create(PERSONA.format(name=name.capitalize()), turns, "answered")
-        return text
+        raw = await self._create(PERSONA.format(name=name.capitalize()), turns, "answered")
+        if not raw:
+            self.last_tags = {}
+            return None, {}
+        clean_text, tags = extract_tags(raw)
+        self.last_tags = tags
+        return clean_text, tags
+
+    async def answer(self, name, history, room):
+        """Returns the creature's reply text, or None (with a reason logged) when it stays quiet."""
+        clean_text, _ = await self.answer_with_tags(name, history, room)
+        return clean_text
+
+    async def think_with_tags(self, name, facts, recent):
+        """Returns (clean_text, tags) for one private thought, or (None, {})."""
+        ok, why = self.ready()
+        if not ok:
+            return None, {}
+        self.last_answer = time.time()
+        raw = await self._create(PERSONA.format(name=name.capitalize()),
+                                 [{"role": "user", "content": thought_prompt(facts, recent)}], "thought")
+        if not raw:
+            return None, {}
+        return extract_tags(raw)
 
     async def think(self, name, facts, recent):
         """One private thought about what the creature senses right now, or None when it stays quiet."""
+        clean_text, _ = await self.think_with_tags(name, facts, recent)
+        return clean_text
+
+    async def proactive_with_tags(self, name, reason, default_text, room):
+        """Returns (clean_text, tags) for an autonomous spoken remark, or (None, {})."""
         ok, why = self.ready()
         if not ok:
-            return None
+            return None, {}
         self.last_answer = time.time()
-        return await self._create(PERSONA.format(name=name.capitalize()),
-                                  [{"role": "user", "content": thought_prompt(facts, recent)}], "thought")
+        raw = await self._create(PERSONA.format(name=name.capitalize()),
+                                 [{"role": "user", "content": proactive_prompt(reason, default_text, room)}], "proactive")
+        if not raw:
+            return None, {}
+        return extract_tags(raw)
+
+    async def proactive(self, name, reason, default_text, room):
+        """Generates a personalized proactive remark, or None when it stays quiet."""
+        clean_text, _ = await self.proactive_with_tags(name, reason, default_text, room)
+        return clean_text
 
     async def _create(self, persona, turns, what):
         provider = self.provider()

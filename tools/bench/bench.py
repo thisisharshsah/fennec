@@ -19,7 +19,7 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "bridge"))
-from brain import PERSONA, room_context, thought_prompt  # noqa: E402
+from brain import PERSONA, room_context, thought_prompt, extract_tags  # noqa: E402
 
 DATA = ROOT / "data" / "bench"
 NAME = "crawl"
@@ -118,22 +118,23 @@ EMOJI = re.compile("[\U0001F300-\U0001FAFF☀-➿]")
 
 
 def checks(case, text, invented_words):
-    text = text.replace("\u2019", "'").replace("\u2018", "'")     # curly apostrophes count as straight ones
-    words = len(text.split())
-    said = text.lower()
+    clean_text, tags = extract_tags(text)
+    clean_text = clean_text.replace("\u2019", "'").replace("\u2018", "'")     # curly apostrophes count as straight ones
+    words = len(clean_text.split())
+    said = clean_text.lower()
     allowed = (case["room"] + " " + case.get("message", "")).lower()
     # whole words both ways: "hum" is not in "humidity", and the room only allows what it really says
     invented = [w for w in invented_words
                 if re.search(r"\b" + re.escape(w), said) and not re.search(r"\b" + re.escape(w) + r"\b", allowed)]
     result = {
-        "answered": bool(text) and "<think" not in said,
+        "answered": bool(clean_text) and "<think" not in said,
         "grounded": not invented,
         "short": words <= (40 if case["task"] == "reply" else 22),
-        "in_character": not ASSISTANT.search(text) and not MARKDOWN.search(text) and not EMOJI.search(text),
+        "in_character": not ASSISTANT.search(clean_text) and not MARKDOWN.search(clean_text) and not EMOJI.search(clean_text),
         "first_person": bool(re.search(r"\b(i|i'm|i've|my|me)\b", said)),
     }
     if case["task"] == "reply" and case["kind"] == "cannot_know":
-        result["admits_not_knowing"] = bool(ADMITS.search(text))
+        result["admits_not_knowing"] = bool(ADMITS.search(clean_text))
     if case["task"] == "thought" and case.get("recent"):
         result["new_thought"] = all(said.strip(". ") != r.lower().strip(". ") for r in case["recent"])
     return result, invented
@@ -215,10 +216,12 @@ def report():
     for model, auto, j, tps, secs, gb, njudged in rows:
         score = sum(auto.values()) / len(auto)
         jj = lambda k: f"{j[k]:6.2f}" if j else "     ."
+        fit_str = f"{j['fitting']:5.2f}" if j else "    ."
+        tps_str = f"{tps:5.0f}" if tps else "    ."
+        gb_str = f"{gb:4.1f}" if gb else "   ."
         print(f"{model[:38]:38} {score:5.2f} {auto['grounded']:6.2f} {auto.get('admits_not_knowing', 0):5.2f} "
               f"{auto['short']:5.2f} {auto['in_character']:5.2f} | {jj('character')} {jj('grounded')} "
-              f"{(f'{j['fitting']:5.2f}' if j else '    .')} | {(f'{tps:5.0f}' if tps else '    .')} {secs:5.1f} "
-              f"{(f'{gb:4.1f}' if gb else '   .')}")
+              f"{fit_str} | {tps_str} {secs:5.1f} {gb_str}")
 
 
 if __name__ == "__main__":

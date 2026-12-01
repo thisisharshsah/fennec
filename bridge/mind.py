@@ -12,6 +12,7 @@ EVERY_S = 6 * 60
 MIN_GAP_S = 2 * 60
 LONG_WORK_S = 45 * 60
 WARM_C = 29.0
+SPEAK_COOLDOWN_S = 35 * 60
 
 OPENERS = {
     "working": ["You're working. I'll keep you company.", "Busy at the desk. I like the quiet tapping."],
@@ -34,7 +35,33 @@ class Mind:
         self.clock = clock
         self.last_at = float("-inf")
         self.last_key = None
+        self.last_spoke_at = float("-inf")
         self.recent = collections.deque(maxlen=6)
+
+    def should_speak(self, summary, temp):
+        """Whether Crawl should proactively speak out loud rather than only thinking silently."""
+        if not summary:
+            return False, ""
+        now = self.clock()
+        if now - self.last_spoke_at < SPEAK_COOLDOWN_S:
+            return False, "cooldown"
+        act = summary.get("activity")
+        # social inhibition: never interrupt calls, phone, or talking
+        if act in ("on_call", "on_phone", "away"):
+            return False, "inhibited"
+        if summary.get("talking"):
+            return False, "talking"
+        # check triggers
+        if act == "working" and summary.get("for_s", 0) >= 50 * 60:
+            return True, "working over 50 minutes without a break"
+        if summary.get("tired") and summary.get("for_s", 0) >= 20 * 60:
+            return True, "looking tired at the desk"
+        if temp is not None and temp >= 30.0:
+            return True, "room is very warm"
+        return False, ""
+
+    def spoke(self):
+        self.last_spoke_at = self.clock()
 
     @staticmethod
     def key(summary, temp):

@@ -56,3 +56,30 @@ def test_a_thought_mentions_voices():
     mind = M.Mind(clock=Clock())
     assert mind.template(summary(talking=True), 25.0).endswith("I can hear voices.")
     assert not mind.template(summary("on_call", talking=True), 25.0).endswith("voices.")
+
+
+def test_proactive_speaking_conditions():
+    clock = Clock()
+    mind = M.Mind(clock=clock)
+    # working short time: should not speak
+    ok, _ = mind.should_speak(summary("working", for_s=20 * 60), 24.0)
+    assert not ok
+
+    # working 50+ minutes: should speak
+    ok, reason = mind.should_speak(summary("working", for_s=52 * 60), 24.0)
+    assert ok
+    assert "50 minutes" in reason
+
+    # mark as spoken
+    mind.spoke()
+    # now in cooldown: should not speak
+    ok, _ = mind.should_speak(summary("working", for_s=55 * 60), 24.0)
+    assert not ok
+
+    # advance past cooldown
+    clock.t += M.SPEAK_COOLDOWN_S + 10
+    # but owner is on call: inhibited!
+    ok, reason = mind.should_speak(summary("on_call", for_s=60 * 60), 24.0)
+    assert not ok
+    assert reason == "inhibited"
+

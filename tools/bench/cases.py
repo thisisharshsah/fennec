@@ -55,18 +55,37 @@ FEELINGS = [
     "I finished my project!",
     "I can't focus.",
 ]
+TEMPORAL = [
+    "Is it getting warmer?",
+    "Where was that sound?",
+    "Did someone knock?",
+]
+MEMORY = [
+    "What was I doing yesterday?",
+    "Do you remember my project?",
+    "Did I stretch yesterday?",
+]
 
 
-def room(temp, hum, db, mood=None, presence=None, scene=None, counts=None):
-    lines = [f"temperature {temp:.1f} C, humidity {hum:.0f} %", f"sound level {db:.0f} dB (quiet room is about 30)"]
+def room(temp, hum, db, mood=None, presence=None, scene=None, counts=None, temp_trend=None, sound_dir=None, recent_event=None, memory=None):
+    temp_line = f"temperature {temp:.1f} C"
+    if temp_trend:
+        temp_line += f" ({temp_trend})"
+    lines = [f"{temp_line}, humidity {hum:.0f} %", f"sound level {db:.0f} dB (quiet room is about 30)"]
+    if sound_dir:
+        lines.append(f"sound direction: {sound_dir}")
     if mood:
         lines.append(f"your mood: {mood}")
+    if recent_event:
+        lines.append(f"recent event: {recent_event}")
     if presence:
         lines.append(presence)
     if scene:
         lines.append("right now, through the camera: " + scene)
     if counts:
         lines.append("last 2 hours: " + counts)
+    if memory:
+        lines.append("memories & notes:\n" + "\n".join(f"- {m}" for m in memory))
     return "\n".join(lines)
 
 
@@ -128,6 +147,15 @@ def written():
                       scene="having a drink for 2 min", counts="2 x knock, 1 x clap"), "when": "Friday 09:15", "source": "written"},
         {"room": room(26.4, 38, 31, presence="someone is in front of you (since 2 min ago)",
                       scene="working at the desk just now. (Not sure about this.)"), "when": "Friday 16:45", "source": "written"},
+        {"room": room(27.4, 42, 44, presence="someone is in front of you (since 15 min ago)",
+                      scene="working at the desk for 15 min", temp_trend="warmed up +1.6 C recently",
+                      sound_dir="to your left (-0.7)", recent_event="knock (25s ago)"),
+         "when": "Friday 14:20", "source": "written"},
+        {"room": room(24.5, 45, 32, presence="someone is in front of you (since 5 min ago)",
+                      scene="working at the desk for 5 min",
+                      memory=["yesterday (2026-10-28): owner at desk for 5.2h (writing, reading)",
+                              "remembered (owner): working on final project"]),
+         "when": "Saturday 10:15", "source": "written"},
     ]
 
 
@@ -135,14 +163,15 @@ def build():
     random.seed(11)
     rooms = from_logs(15) + written()
     questions = [("cannot_know", q) for q in CANNOT_KNOW] + [("small_talk", q) for q in SMALL_TALK] + \
-                [("about_me", q) for q in ABOUT_ME] + [("feelings", q) for q in FEELINGS]
+                [("about_me", q) for q in ABOUT_ME] + [("feelings", q) for q in FEELINGS] + \
+                [("temporal", q) for q in TEMPORAL] + [("memory", q) for q in MEMORY]
     cases = []
-    for i, (kind, q) in enumerate(questions):                     # 24 replies
+    for i, (kind, q) in enumerate(questions):                     # 30 replies
         r = rooms[i % len(rooms)]
         cases.append(dict(r, id=f"reply_{i:02d}", task="reply", kind=kind, message=q))
     thoughts_before = [[], ["Busy at the desk. I like the quiet tapping."],
                        ["I wonder what they are writing.", "The room is calm today."]]
-    for i, r in enumerate(rooms * 2):                              # 46 thoughts
+    for i, r in enumerate(rooms * 2):                              # thoughts up to 60 total
         if len(cases) >= 60:
             break
         cases.append(dict(r, id=f"thought_{i:02d}", task="thought", kind=r.get("expect", "thought"),
