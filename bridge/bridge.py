@@ -310,6 +310,12 @@ class Link:
             if isinstance(seq, int) and seq > 0:                   # acknowledge only gap-free sequences
                 contig = u.get("_seq", 0)
                 gaps = u.setdefault("_gaps", set())
+                held = msg.get("held_from")
+                if msg.get("late") and isinstance(held, int) and held - 1 > contig:
+                    # the unit's journal ring overwrote everything below held_from: those never come
+                    log.warning("%s journal lost events %d to %d (overwritten while offline)", self.name, contig + 1, held - 1)
+                    contig = held - 1
+                    gaps.difference_update({x for x in gaps if x <= contig})
                 if msg.get("late") and (seq <= contig or seq in gaps):
                     log.debug("dropping replay of %s seq %d: already seen", msg["name"], seq)
                     return                                           # a replay of something that did arrive

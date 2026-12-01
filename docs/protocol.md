@@ -97,9 +97,15 @@ event (gap-free; a replayed event fills its gap), seeded from the `acked`
 field of the unit's hello. The unit keeps the acknowledged seq in its
 settings page (survives reboots) and treats every record above it as
 undelivered. Anything unacknowledged for more than 10 s is
-replayed over the Wi-Fi link, oldest first, with `"late":true` and
-`"age_s"` (seconds since it happened; -1 when it happened before the unit's
-last reboot); the bridge moves `ts` back by `age_s`. If no ack arrives for
+replayed, oldest first, over the cable while the bridge acknowledges there
+(firmware 0.6.4+; up to 8 lines every 200 ms) and otherwise over the Wi-Fi
+link (3 lines a second), with `"late":true`, `"age_s"` (seconds since it
+happened; -1 when it happened before the unit's last reboot) and
+`"held_from"` (the oldest unacknowledged seq the ring still holds); the
+bridge moves `ts` back by `age_s`. The ring overwrites its oldest records
+when it is full, so when `held_from` is past the bridge's gap-free seq the
+bridge writes the missing events off, logs how many, and acknowledges from
+there. If no ack arrives for
 45 s the unit drops its Wi-Fi link and reconnects (`wifi_stale`).
 `health.journal` counts records still waiting; `{"cmd":"journal"}` reports
 pending and dropped.

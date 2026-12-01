@@ -29,7 +29,7 @@
 #include <IWatchdog.h>
 #include <malloc.h>
 
-static const char *FW_VERSION = "0.6.3";
+static const char *FW_VERSION = "0.6.4";
 static const uint32_t BAUD = 921600;           // fast enough to stream raw audio for training
 
 static const uint32_t FAST_PERIOD_MS = 100;
@@ -236,32 +236,42 @@ static size_t room(int n) { return n < 0 ? 0 : ((size_t)n >= sizeof line ? sizeo
 static uint32_t lastAckMs = 0;
 static uint32_t lastCableAckMs = 0;               // the hub acknowledged us over the cable
 
+static bool hubOnCable() { return lastCableAckMs && millis() - lastCableAckMs < 30000; }   // the hub acks every 5 s
+
 static void out()
 {
   Serial.println(line);
   linkSend(line);
 }
 
-// replay unacknowledged events older than 10 s once the link is up, oldest first
+// replay unacknowledged events older than 10 s, oldest first: over the cable while the hub
+// answers there (fast, it does not stall the loop), otherwise over Wi-Fi once that is up
 static void replayJournal()
 {
   static uint32_t lastTry = 0, lastReplayed = 0, lastAckSeen = 0, ackStallSince = 0;
-  if (!linkConnected() || millis() - lastTry < 1000) return;
+  bool cable = hubOnCable();
+  if (!cable && !linkConnected()) return;
+  if (millis() - lastTry < (cable ? 200u : 1000u)) return;
   lastTry = millis();
   if (ackedSeq != lastAckSeen) { lastAckSeen = ackedSeq; ackStallSince = millis(); }
   else if (lastReplayed > ackedSeq && millis() - ackStallSince > 60000) {      // acks stalled: replay again from the last confirmed seq
     lastReplayed = ackedSeq; ackStallSince = millis();
   }
   char text[120]; uint32_t t, boot, seq;
+  // the oldest record still held above the ack: anything between them was overwritten in the
+  // ring, and the bridge needs to know so its gap-free ack can move past it
+  uint32_t heldFrom = 0;
+  if (journalNext(text, sizeof text, &t, &boot, &seq, ackedSeq)) heldFrom = seq;
   uint32_t skip = ackedSeq > lastReplayed ? ackedSeq : lastReplayed;
-  for (int i = 0; i < 3 && journalNext(text, sizeof text, &t, &boot, &seq, skip); i++) {
+  for (int i = 0; i < (cable ? 8 : 3) && journalNext(text, sizeof text, &t, &boot, &seq, skip); i++) {
     if (journalFromThisBoot(boot) && millis() - t < 10000) return;      // still in flight; give the ack a chance
     size_t len = strlen(text);
     if (len < 2 || text[len - 1] != '}') { lastReplayed = seq; skip = seq; continue; }
     text[len - 1] = 0;
     long age = journalFromThisBoot(boot) ? (long)((millis() - t) / 1000) : -1;
-    snprintf(line, sizeof line, "%s,\"late\":true,\"age_s\":%ld}", text, age);
-    if (!linkSend(line)) return;
+    snprintf(line, sizeof line, "%s,\"late\":true,\"age_s\":%ld,\"held_from\":%lu}", text, age, (unsigned long)heldFrom);
+    if (cable) Serial.println(line);
+    else if (!linkSend(line)) return;
     lastReplayed = seq; skip = seq;
   }
   if (lastReplayed <= ackedSeq) lastReplayed = ackedSeq;
@@ -770,7 +780,7 @@ void loop()
     { char n[96]; if (provisionTakeNote(n, sizeof n)) emitEvent("setup", n); }
     if (provisionDone()) leaveSetup();
   } else {
-    linkPoll(lastCableAckMs && millis() - lastCableAckMs < 30000);   // the hub acks every 5 s
+    linkPoll(hubOnCable());
     replayJournal();
     if (linkConnected() && lastAckMs && millis() - lastAckMs > 45000) {   // bridge silent: the link is dead even if writes "succeed"
       lastAckMs = 0;

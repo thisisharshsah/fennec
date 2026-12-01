@@ -85,6 +85,21 @@ async def test_acks_are_gap_free_and_seeded_from_hello(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_events_lost_from_the_journal_ring_do_not_stall_the_ack(tmp_path):
+    s = store_without_logging(tmp_path)
+    link = FakeLink(s, "serial")
+    s.broadcast = lambda m: asyncio.sleep(0)
+    await feed(link, {"type": "hello", "unit": "desk", "acked": 100, "last_seq": 5000})
+    await feed(link, {"type": "event", "t": 1, "seq": 5000, "name": "clap"})          # live, far ahead
+    await feed(link, {"type": "event", "t": 1, "seq": 3001, "name": "knock", "late": True, "age_s": -1, "held_from": 3000})
+    assert s.units["desk"]["_seq"] == 2999                                          # 3001 waits for 3000
+    await feed(link, {"type": "event", "t": 1, "seq": 3000, "name": "boot", "late": True, "age_s": -1, "held_from": 3000})
+    assert s.units["desk"]["_seq"] == 3001                                          # 101 to 2999 written off, 3000 and 3001 seen
+    await feed(link, {"type": "event", "t": 1, "seq": 3001, "name": "knock", "late": True, "age_s": -1, "held_from": 3000})
+    assert s.units["desk"]["_seq"] == 3001                                          # a repeat changes nothing
+
+
+@pytest.mark.asyncio
 async def test_replay_of_seen_event_is_dropped(tmp_path):
     s = store_without_logging(tmp_path)
     link = FakeLink(s)
