@@ -1,0 +1,8 @@
+{
+  "autodeskProduct": "Fusion",
+  "type": "script",
+  "author": "Fennec",
+  "description": {"": "Builds the Fennec body from body/out: links, colours and joints"},
+  "supportedOS": "windows|mac",
+  "editEnabled": true
+}

@@ -45,6 +45,7 @@ bridge/tests/         pytest suite for link selection, acknowledgements, replay,
 bridge/mcp_server.py  MCP server (stdio) for Claude Code; client of the bridge, starts it if needed
 .mcp.json             registers the MCP server with Claude Code for this folder
 apps/RoomCreature     native SwiftUI app for macOS and iOS: live tiles, charts, event feed
+body/                 the creature's body: parametric design, motion checks, STEP, Fusion script (body/README.md)
 docs/                 plan, protocol, image prompts
 data/                 bridge logs (log_<date>.jsonl) and old bedsense sessions
 tools/                bedsense-era serial logger and plotter (still work for the IMU)
@@ -168,6 +169,10 @@ elsewhere first, or keep starting them by hand.
 
 ## Phase 3: the body
 
+The shells, servo mounts and joints are designed in `body/` (revision B1,
+not printed yet): the board stands in the head behind a screen face. See
+`body/README.md` for the parts list, print list and what to measure first.
+
 Wiring on the PCA9685 (header I2C1, address 0x40, servo power from its own
 5 V rail, never from the board):
 
@@ -178,7 +183,7 @@ Wiring on the PCA9685 (header I2C1, address 0x40, servo power from its own
 | 2 | head pan servo |
 | 3 | head tilt servo |
 | 4 | tail servo |
-| 5, 6, 7 | cheek LEDs red, green, blue (through resistors; `cheek_invert` for common-anode) |
+| 5, 6, 7 | chest light red, green, blue (through resistors; `cheek_invert` for common-anode); the cheeks themselves are drawn on the screen face |
 
 The firmware finds the driver at boot and drives it; without one, the body
 runs virtually and the app still shows it. Centre each joint and fix its

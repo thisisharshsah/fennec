@@ -69,3 +69,6 @@ ear/.esphome/
 
 # Compiled test tools
 tools/eye/eye
+
+# Body CAD: generated JSON, STEP files, renders and check reports
+body/out/

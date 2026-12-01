@@ -1,6 +1,6 @@
 # Fennec: project plan
 
-Last updated: 2026-10-26. Supersedes the bedsense brief in `plan.md`; the
+Last updated: 2026-10-28. Supersedes the bedsense brief in `plan.md`; the
 hardware, firmware pipeline and tools from bedsense are reused.
 
 ## What we are trying to make
@@ -73,26 +73,31 @@ custom board with the same parts.
 | NFC | tap a phone to a unit to name it or pair it |
 | Arduino headers | servo driver (creature only) |
 
-Creature body:
+Creature body (revision B1 in `body/`, details in `body/README.md`):
 
-- about 15 cm tall, big round head on a small body, stubby feet; the board
-  stands upright inside the body with the time-of-flight lens as the nose
-  at the front of the head
-- six micro servos on a PCA9685 driver from the Arduino headers: two ears
-  (each pivots forward and back, together they perk, droop and swivel), head
-  turn, head tilt, tail, one spare for a later arm or lid
-- cheeks: two soft LED spots behind translucent patches; colour is the
-  creature's state
-- microphones in the ears (6 cm apart gives the left/right bearing),
-  humidity and temperature vented at the back of the head
-- 3D-printed shells; a print shop if no printer
+- 23 cm to the ear tips, 20 cm to the top of the head: the 90 x 62 mm dev
+  board only fits in the head, and that sets the size; the custom board of
+  phase 5 brings it back toward 15 cm
+- the board stands upright in the head, top side forward: the
+  time-of-flight sensor looks out through a window under the screen (the
+  nose), and the two on-board microphones, 21 mm apart, become a horizontal
+  pair, so the bearing is left and right of the face
+- a screen face: a 3.5 inch SPI display behind a smoked visor draws the
+  eyes, smile and cheeks the app shows; cheek colour is the creature's state
+- five MG90S servos on a PCA9685 in the head: two ears (each pitches
+  forward and back: perk, droop), head pan, head tilt, tail; one channel
+  stays spare for a later arm or lid
+- the old cheek LED channels light a chest status light
+- 3D-printed shells, 37 parts, all on a 256 mm bed; collisions over the
+  whole motion range, tipping and servo torque are checked in code
 - later: two small N20 wheels under the feet and a dual motor driver so it
   can turn to face a sound and scoot across the desk; the time-of-flight
   nose stops it at a desk edge
 
-To buy for the creature (about 25 USD): six MG90S micro servos, one PCA9685,
-a USB-C power bank or 2S cell with 5 V regulator, two diffused LEDs, wires,
-M2 screws. A cell needs nothing but a shell.
+To buy for the creature (about 45 USD): a 3.5 inch SPI display, five or
+six MG90S micro servos, one PCA9685, a proto shield, a USB-C 5 V input, an
+RGB LED, 2 mm smoked acrylic, ballast and screws; the full list is in
+`body/README.md`. A cell needs nothing but a shell.
 
 Ear chip (about 15 USD): a Seeed XIAO ESP32S3 Sense (ESP32-S3 with a PDM
 microphone and 8 MB PSRAM) or any ESP32-S3 board with an I2S/PDM mic; plus
@@ -197,8 +202,10 @@ talks to the STM32 over the header UART and to the hub over its own Wi-Fi.
 - calibration ready ahead of the parts: `servo`, `trim`, `calib` commands,
   trims and directions in flash, cheek LEDs on PCA9685 channels 5 to 7,
   `bridge/calibrate.py` walks through each joint
-- to do when parts arrive: print the first head and body, run the
-  calibration, check the ear and tail geometry against the drawing
+- to do when parts arrive: measure the board and display (list in
+  `body/README.md`), print the first head and body, clamp tilt to -20 to +15
+  in `src/body.cpp`, run the calibration, check the ear and tail geometry
+  against the model
 
 ### Phase 3b: wheels (optional)
 
