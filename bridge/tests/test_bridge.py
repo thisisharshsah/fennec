@@ -408,3 +408,12 @@ utun8: flags=80d1<UP,POINTOPOINT,RUNNING,NOARP,MULTICAST> mtu 1358
 """
     assert B.real_address(ifconfig) == "192.168.1.85"
     assert B.real_address(ifconfig.split("en0")[0] + "utun8: flags\n\tinet 10.27.70.156 netmask\n") is None
+
+
+def test_corrections_are_kept_outside_the_daily_logs(tmp_path):
+    path = tmp_path / "corrections.jsonl"
+    B.keep_correction({"wrong": "on_call", "right": "working", "hints": ["call"]}, path=path)
+    B.keep_correction({"wrong": "away", "right": None, "description_wrong": True}, path=path)
+    rows = [json.loads(l) for l in path.read_text().splitlines()]
+    assert [r["wrong"] for r in rows] == ["on_call", "away"]
+    assert rows[0]["right"] == "working" and "ts" in rows[0] and "when" in rows[0]

@@ -1145,6 +1145,20 @@ async def follow_scene(store, msg):
                                "text": ACTIVITY_LABELS[changed], "via": "eye", "t": 0, "ts": time.time()})
 
 
+CORRECTIONS_FILE = pathlib.Path(__file__).resolve().parent.parent / "data" / "corrections.jsonl"
+
+
+def keep_correction(record, path=None):
+    """Corrections are tuning data: kept in a file of their own that the 14-day log cleanup leaves alone."""
+    path = path or CORRECTIONS_FILE
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a") as f:
+            f.write(json.dumps(dict(record, ts=round(time.time(), 1), when=time.strftime("%Y-%m-%d %H:%M"))) + "\n")
+    except OSError as e:
+        log.warning("could not keep the correction: %s", e)
+
+
 async def scene_corrected(store, right, description_wrong):
     """Log what the eye knew when the owner corrected it (tuning data), and show the right activity."""
     unit = body_unit(store)
@@ -1153,6 +1167,7 @@ async def scene_corrected(store, right, description_wrong):
     right = right if right in ACTIVITY_LABELS else None
     record = store.scene.correct(right, description_wrong)
     log.info("correction: %s", record)
+    keep_correction(record)
     now = time.time()
     await store.broadcast(dict({"type": "event", "unit": unit, "link": "hub", "name": "correction", "t": 0, "ts": now},
                                **record))
